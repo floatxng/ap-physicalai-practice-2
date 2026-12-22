@@ -30,6 +30,24 @@ from config import ENV_NAME, build_runner_cfg
 jax.config.update("jax_default_matmul_precision", "highest")
 
 
+def reward_override(text: str) -> tuple[str, float]:
+    """Разбирает аргумент вида box_target=40.0 в пару (имя компоненты, вес)."""
+    name, sep, value = text.partition("=")
+    if not sep:
+        raise argparse.ArgumentTypeError(f"ожидается ИМЯ=ВЕС, получено {text!r}")
+    return name.strip(), float(value)
+
+
+def override_reward_scales(env_cfg, overrides) -> None:
+    """То же самое, что env_cfg.reward_config.scales.<name> = <value> перед registry.load(...)."""
+    scales = env_cfg.reward_config.scales
+    for name, value in overrides:
+        if name not in scales:
+            raise KeyError(f"в reward_config.scales нет компоненты {name!r}, есть: {list(scales)}")
+        scales[name] = value
+    print(f"reward_config.scales:{scales}")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Обучение PandaPickCube (RSL-RL PPO)")
     parser.add_argument("--exp_name", type=str, default=None,
@@ -46,6 +64,12 @@ def parse_args() -> argparse.Namespace:
                         help="Интервал сохранения чекпоинтов (default: 50)")
     parser.add_argument("--seed", type=int, default=1,
                         help="Random seed (default: 1)")
+    # Опыты Практики 2: меняем один параметр за раз, не трогая код перед каждым запуском
+    parser.add_argument("--reward", type=reward_override, action="append", default=[],
+                        metavar="ИМЯ=ВЕС",
+                        help="Новый вес компоненты награды, флаг можно указать несколько раз")
+    parser.add_argument("--learning_rate", type=float, default=None,
+                        help="Новый learning_rate для PPO (по умолчанию из конфига playground)")
     return parser.parse_args()
 
 
@@ -83,6 +107,7 @@ def main():
 
     env_cfg = registry.get_default_config(ENV_NAME)
     apply_mjx_overrides_to_playground_cfg(env_cfg)
+    override_reward_scales(env_cfg, args.reward)
     raw_env = registry.load(ENV_NAME, config=env_cfg)
 
     brax_env = wrapper_torch.RSLRLBraxWrapper(
@@ -101,6 +126,10 @@ def main():
     cfg_dict["seed"] = args.seed
     cfg_dict["max_iterations"] = args.max_iters
     cfg_dict["save_interval"] = args.save_interval
+    algorithm = cfg_dict["algorithm"]
+    if args.learning_rate is not None:
+        algorithm["learning_rate"] = args.learning_rate
+    print(f"learning_rate:{algorithm['learning_rate']}")
 
     # Сохраняем конфиг до создания runner'а (construct_algorithm делает pop на actor/critic)
     config_path = os.path.join(log_dir, "config.json")
