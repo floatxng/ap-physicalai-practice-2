@@ -1,0 +1,6 @@
+run,iterations,final_mean_reward,train_minutes,sr,episodes,grasps
+baseline,1001,687.94,72,0,10,0
+max_iters_500,500,1164.14,32,9,10,10
+box_target_strong,1001,1619.98,50,0,10,7
+qpos_strong,1001,4533.87,60,0,10,0
+gripper_box_off,1001,82.15,60,0,10,0
